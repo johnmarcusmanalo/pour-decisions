@@ -1,224 +1,267 @@
 import java.awt.*;
+import java.awt.event.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
-import java.net.URL;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import javax.imageio.ImageIO;
 import javax.sound.sampled.*;
 import javax.swing.*;
-import javax.swing.border.Border;
 
+/** Debug logging, asset loading, sounds and reusable UI parts. */
 public final class Helper {
+    private Helper() { }
 
-    private Helper() {}
+    public static boolean DEBUG = true;        // console messages
+    public static boolean musicOn = true;
+    public static boolean sfxOn = true;
 
-    // =========================================================================
-    // 1. LAYOUT CONSTANTS & DEBUG FLAG
-    // =========================================================================
-    public static final boolean DEBUG_LAYOUT = false; // Set true to inspect panel borders
-    public static final int WIN_W = 1024;
-    public static final int WIN_H = 800;
-    public static final int SIDEBAR_W = 240;
-    public static final int TOPBAR_H = 44;
-    public static final int GAP = 12;
+    private static final Map<String, BufferedImage> CACHE = new HashMap<>();
+    private static final File ROOT = findRoot();
+    private static Clip music;
 
-    // =========================================================================
-    // 2. SETTINGS & SESSION STATE (quit -> continue)
-    // =========================================================================
-    public static boolean musicEnabled = true;
-    public static boolean sfxEnabled = true;
-    public static boolean slurredTextEnabled = true;
+    // ---------- Debugging ----------
+    public static void log(String tag, String message) {
+        if (DEBUG) System.out.println("[" + tag + "] " + message);
+    }
 
-    public static RunState activeRunState = null; // Non-null when a run is active/paused
+    public static void error(String tag, String message, Exception e) {
+        System.err.println("[ERROR " + tag + "] " + message + (e == null ? "" : " -> " + e));
+        if (DEBUG && e != null) e.printStackTrace();
+    }
 
-    public static class RunState {
-        public int walk = 1;
-        public final int maxWalks = 12;
-        public int karma = 0;
-        public int coins = 20;
-        public int drowsiness = 0; // 0 to 100
-        public String mood = "Neutral";
-        public int encounterIndex = 0;
-
-        public final Map<String, Integer> drinks = new LinkedHashMap<>();
-        public final java.util.List<QuestItem> quests = new ArrayList<>();
-
-        public RunState() {
-            drinks.put("Kape Barako", 1);
-            drinks.put("Lambanog Shot", 0);
-            drinks.put("Ice-Cold Tubig", 2);
-
-            quests.add(new QuestItem("Help Aling Nena close her sari-sari store", "Reward: Lambanog Shot", false));
-            quests.add(new QuestItem("Walk Mang Tomas safely past the bridge", "Reward: Kape Barako", false));
-            quests.add(new QuestItem("Listen to Elara's late-night rant", "Reward: Lambanog Shot", false));
+    /** Prints which asset files are found or missing. Called once at startup. */
+    public static void checkAssets() {
+        log("ASSETS", "Project folder: " + ROOT.getAbsolutePath());
+        String[] images = {"backgrounds/menu_bg", "backgrounds/newgame_bg",
+            "portraits/player_neutral", "portraits/player_cheerful", "portraits/player_deepthinking",
+            "portraits/player_fierce", "portraits/player_tipsy", "portraits/aling_nena",
+            "portraits/mang_tomas", "portraits/jessa", "portraits/kuya_ben",
+            "portraits/lola_caring", "portraits/tanod_rudy", "portraits/muning"};
+        for (String name : images) {
+            File f = findImage(name);
+            if (f == null) log("ASSETS", "MISSING (using drawn face or scene): " + name);
+            else if (loadImage(name) != null) log("ASSETS", "ok: " + f.getName());
+        }
+        for (String s : new String[]{"click.wav", "footstep-walk.wav", "night_bgm.wav"}) {
+            log("ASSETS", (new File(ROOT, "sounds/" + s).isFile() ? "ok: " : "MISSING: ") + s);
         }
     }
 
-    public static class QuestItem {
-        public String title;
-        public String rewardText;
-        public boolean completed;
-
-        public QuestItem(String title, String rewardText, boolean completed) {
-            this.title = title;
-            this.rewardText = rewardText;
-            this.completed = completed;
+    /** Finds the folder that holds backgrounds/, wherever VS Code starts the game from. */
+    private static File findRoot() {
+        File start = new File("").getAbsoluteFile();
+        List<File> tries = new ArrayList<>();
+        tries.add(new File(start, "Pour Decisions"));          // opened the parent folder
+        for (File d = start; d != null; d = d.getParentFile()) tries.add(d);
+        try {                                                  // where the .class files are
+            File d = new File(Helper.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            for (; d != null; d = d.getParentFile()) tries.add(d);
+        } catch (Exception e) {
+            System.err.println("[ERROR ROOT] " + e);
         }
-    }
-
-    // =========================================================================
-    // 3. UI STYLING & REUSABLE BUILDERS
-    // =========================================================================
-    public static JPanel createMaroonBox(LayoutManager layout, int padding) {
-        JPanel panel = new JPanel(layout);
-        panel.setBackground(gamePallete.PANEL_SURFACE);
-        panel.setOpaque(true);
-        Border goldLine = BorderFactory.createLineBorder(gamePallete.PANEL_BORDER, 2);
-        Border innerPad = BorderFactory.createEmptyBorder(padding, padding, padding, padding);
-        panel.setBorder(BorderFactory.createCompoundBorder(goldLine, innerPad));
-        applyDebugBorder(panel, Color.CYAN);
-        return panel;
-    }
-
-    public static JButton createStyledButton(String text, boolean lightStyle) {
-        JButton btn = new JButton(text);
-        btn.setFont(new Font("Arial", Font.BOLD, 15));
-        btn.setFocusPainted(false);
-        btn.setOpaque(true);
-        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-
-        if (lightStyle) {
-            btn.setBackground(Color.WHITE);
-            btn.setForeground(gamePallete.PANEL_SURFACE);
-            btn.setBorder(BorderFactory.createLineBorder(gamePallete.BUTTON_BORDERS, 2));
-        } else {
-            btn.setBackground(gamePallete.PANEL_SURFACE);
-            btn.setForeground(gamePallete.TEXT_BUTTONS);
-            btn.setBorder(BorderFactory.createLineBorder(gamePallete.BUTTON_BORDERS, 2));
+        for (File d : tries) {
+            if (new File(d, "backgrounds").isDirectory()) return d;
         }
-
-        btn.addActionListener(e -> playClickSFX());
-        return btn;
+        return start;
     }
 
-    public static JLabel createLabel(String text, int size, int style, Color color, int align) {
-        JLabel lbl = new JLabel(text, align);
-        lbl.setFont(new Font("Arial", style, size));
-        lbl.setForeground(color);
-        return lbl;
-    }
+    public static File file(String relative) { return new File(ROOT, relative); }
 
-    public static void applyDebugBorder(JComponent comp, Color debugColor) {
-        if (DEBUG_LAYOUT) {
-            comp.setBorder(BorderFactory.createLineBorder(debugColor, 2));
+    // ---------- Images ----------
+    private static File findImage(String nameNoExt) {
+        for (String ext : new String[]{".png", ".jpg", ".jpeg"}) {
+            File f = new File(ROOT, nameNoExt + ext);
+            if (f.isFile()) return f;
         }
-    }
-
-    // =========================================================================
-    // 4. SOUND HELPERS (BGM LOOP & BUTTON SFX)
-    // =========================================================================
-    private static Clip bgmClip;
-
-    public static void playBGM(String wavPath) {
-        stopBGM();
-        if (!musicEnabled) return;
-        try {
-            AudioInputStream stream = loadAudioStream(wavPath);
-            if (stream == null) return;
-            bgmClip = AudioSystem.getClip();
-            bgmClip.open(stream);
-            bgmClip.loop(Clip.LOOP_CONTINUOUSLY);
-        } catch (Exception ignored) {
-            // Safe fallback if audio file is not yet added
-        }
-    }
-
-    public static void stopBGM() {
-        if (bgmClip != null) {
-            bgmClip.stop();
-            bgmClip.close();
-            bgmClip = null;
-        }
-    }
-
-    public static void playClickSFX() {
-        if (!sfxEnabled) return;
-        try {
-            AudioInputStream stream = loadAudioStream("sounds/click.wav");
-            if (stream == null) return;
-            Clip clip = AudioSystem.getClip();
-            clip.open(stream);
-            clip.start();
-        } catch (Exception ignored) {
-            // Safe fallback if click.wav is missing
-        }
-    }
-
-    private static AudioInputStream loadAudioStream(String path) {
-        try {
-            URL url = Helper.class.getResource("/" + path);
-            if (url != null) return AudioSystem.getAudioInputStream(url);
-            File f = new File(path);
-            if (f.exists()) return AudioSystem.getAudioInputStream(f);
-        } catch (Exception ignored) {}
         return null;
     }
 
-    // =========================================================================
-    // 5. NPC & PLAYER PORTRAIT LOADER / CACHE
-    // =========================================================================
-    private static final Map<String, ImageIcon> portraitCache = new HashMap<>();
-
-    public static ImageIcon getPortrait(String path, int w, int h) {
-        String key = path + "_" + w + "x" + h;
-        if (portraitCache.containsKey(key)) {
-            return portraitCache.get(key);
+    /** Returns null if the file is missing; callers then draw a fallback. */
+    public static BufferedImage loadImage(String nameNoExt) {
+        if (CACHE.containsKey(nameNoExt)) return CACHE.get(nameNoExt);
+        BufferedImage img = null;
+        File f = findImage(nameNoExt);
+        if (f != null) {
+            try {
+                img = ImageIO.read(f);
+                if (img == null) {
+                    error("IMAGE", f.getName() + " is not a real JPG/PNG (maybe a renamed WEBP). Re-export it.", null);
+                }
+            } catch (Exception e) {
+                error("IMAGE", "Cannot read " + f, e);
+            }
         }
-        try {
-            BufferedImage img = null;
-            URL url = Helper.class.getResource("/" + path);
-            if (url != null) {
-                img = ImageIO.read(url);
-            } else {
-                File f = new File(path);
-                if (f.exists()) img = ImageIO.read(f);
-            }
-            if (img != null) {
-                Image scaled = img.getScaledInstance(w, h, Image.SCALE_SMOOTH);
-                ImageIcon icon = new ImageIcon(scaled);
-                portraitCache.put(key, icon);
-                return icon;
-            }
-        } catch (Exception ignored) {}
-
-        // Clean fallback placeholder icon if portrait image is missing
-        BufferedImage placeholder = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = placeholder.createGraphics();
-        g.setColor(new Color(45, 25, 30));
-        g.fillRect(0, 0, w, h);
-        g.setColor(gamePallete.PANEL_BORDER);
-        g.drawRect(0, 0, w - 1, h - 1);
-        g.drawString("NPC", w / 2 - 12, h / 2 + 5);
-        g.dispose();
-        ImageIcon fallback = new ImageIcon(placeholder);
-        portraitCache.put(key, fallback);
-        return fallback;
+        CACHE.put(nameNoExt, img);
+        return img;
     }
 
-    // =========================================================================
-    // 6. SLURRED TEXT FORMATTER (BASED ON DROWSINESS & SETTINGS)
-    // =========================================================================
-    public static String formatAdviceText(String rawText, int drowsiness) {
-        if (!slurredTextEnabled || drowsiness < 50) {
-            return rawText;
+    /** Draws an image so it fills the area without stretching. */
+    public static void drawCover(Graphics g, BufferedImage img, int w, int h) {
+        double scale = Math.max((double) w / img.getWidth(), (double) h / img.getHeight());
+        int dw = (int) Math.ceil(img.getWidth() * scale);
+        int dh = (int) Math.ceil(img.getHeight() * scale);
+        g.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
+    }
+
+    // ---------- Sounds ----------
+    private static Clip openClip(String fileName) {
+        File f = file("sounds/" + fileName);
+        if (!f.isFile()) return null;
+        try (AudioInputStream in = AudioSystem.getAudioInputStream(f)) {
+            AudioFormat src = in.getFormat();
+            // convert 24-bit / 32-bit files to the 16-bit PCM that Java plays reliably
+            AudioFormat pcm = new AudioFormat(src.getSampleRate(), 16, src.getChannels(), true, false);
+            Clip clip = AudioSystem.getClip();
+            clip.open(AudioSystem.isConversionSupported(pcm, src)
+                    ? AudioSystem.getAudioInputStream(pcm, in) : in);
+            return clip;
+        } catch (Exception e) {
+            log("SOUND", "Cannot play " + fileName + ": " + e.getMessage());
+            return null;
         }
-        String slurred = rawText
-                .replace("s", "sh")
-                .replace("S", "Sh")
-                .replace("r", "w");
-        if (drowsiness >= 75) {
-            slurred += " ...hic!";
+    }
+
+    public static void playSound(String fileName) {
+        if (!sfxOn) return;
+        Clip clip = openClip(fileName);
+        if (clip == null) return;
+        clip.addLineListener(ev -> {
+            if (ev.getType() == LineEvent.Type.STOP) clip.close();
+        });
+        clip.start();
+    }
+
+    public static void updateMusic() {
+        if (musicOn && music == null) {
+            music = openClip("night_bgm.wav");
+            if (music != null) music.loop(Clip.LOOP_CONTINUOUSLY);
+        } else if (!musicOn && music != null) {
+            music.close();
+            music = null;
         }
-        return slurred;
+    }
+
+    // ---------- UI parts ----------
+    public static Color alpha(Color c, int a) {
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), a);
+    }
+
+    public static Graphics2D smooth(Graphics g) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        return g2;
+    }
+
+    /** A rounded, slightly see-through panel so the town stays visible. */
+    public static class Card extends JPanel {
+        private final Color fill, border;
+
+        Card(LayoutManager layout, Color fill, Color border) {
+            super(layout);
+            this.fill = fill;
+            this.border = border;
+            setOpaque(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = smooth(g);
+            g2.setColor(fill);
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 22, 22);
+            g2.setColor(border);
+            g2.setStroke(new BasicStroke(1.5f));
+            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 22, 22);
+            g2.dispose();
+        }
+    }
+
+    public static Card card(LayoutManager layout, int pad) {
+        Card c = new Card(layout, alpha(gamePallete.MAROON, 232), alpha(gamePallete.GOLD, 70));
+        c.setBorder(BorderFactory.createEmptyBorder(pad, pad, pad, pad));
+        return c;
+    }
+
+    public static class GameButton extends JButton {
+        private final Color base, hover;
+        boolean selected;   // stays highlighted (the advice you picked)
+
+        GameButton(String text, Color base, Color hover, Color fg) {
+            super(text);
+            this.base = base;
+            this.hover = hover;
+            setForeground(fg);
+            setBorder(BorderFactory.createEmptyBorder(8, 16, 8, 16));
+            setContentAreaFilled(false);
+            setFocusPainted(false);
+            setRolloverEnabled(true);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addActionListener(e -> playSound("click.wav"));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = smooth(g);
+            boolean lit = selected || (isEnabled() && (getModel().isRollover() || isFocusOwner()));
+            g2.setColor(isEnabled() ? (lit ? hover : base) : alpha(base, 215));
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+            g2.setColor(lit ? gamePallete.GOLD : alpha(gamePallete.GOLD, isEnabled() ? 140 : 60));
+            g2.setStroke(new BasicStroke(lit ? 2.5f : 1.2f));
+            g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 18, 18);
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    public static GameButton maroonButton(String text, int size) {
+        GameButton b = new GameButton(text, gamePallete.MAROON, gamePallete.MAROON_HOVER, gamePallete.WHITE);
+        b.setFont(gamePallete.bold(size));
+        return b;
+    }
+
+    /** The main action on a screen: gold with dark text. */
+    public static GameButton goldButton(String text, int size) {
+        GameButton b = new GameButton(text, gamePallete.GOLD, gamePallete.CREAM_HOVER, gamePallete.TEXT_DARK);
+        b.setFont(gamePallete.bold(size));
+        return b;
+    }
+
+    public static JLabel label(String text, Font font, Color color) {
+        JLabel l = new JLabel(text, SwingConstants.CENTER);
+        l.setFont(font);
+        l.setForeground(color);
+        return l;
+    }
+
+    public static JTextArea textArea(String text, int size) {
+        JTextArea t = new JTextArea(text);
+        t.setFont(gamePallete.plain(size));
+        t.setForeground(gamePallete.WHITE);
+        t.setOpaque(false);
+        t.setEditable(false);
+        t.setFocusable(false);
+        t.setLineWrap(true);
+        t.setWrapStyleWord(true);
+        return t;
+    }
+
+    public static JPanel clear(LayoutManager layout) {
+        JPanel p = new JPanel(layout);
+        p.setOpaque(false);
+        return p;
+    }
+
+    /** Adds a row to a GridBagLayout column: full width, fixed height, gap below. */
+    public static void stack(JPanel column, JComponent child, int height, int gap) {
+        child.setPreferredSize(new Dimension(10, height));
+        child.setMinimumSize(new Dimension(10, height));
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.weightx = 1;
+        c.fill = GridBagConstraints.HORIZONTAL;
+        c.insets = new Insets(0, 0, gap, 0);
+        column.add(child, c);
     }
 }
