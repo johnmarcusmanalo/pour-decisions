@@ -49,11 +49,16 @@ final_game/
 │   ├── lola_caring.jpeg
 │   └── jessa.png
 ├── sounds/
+│   ├── footstep_walk.wav
 │   ├── night_bgm.wav
 │   └── click.wav
+├── BackgroundPanel.java
+├── Encounter.java
 ├── gamePallete.java
 ├── Helper.java
 ├── MainMenuPanel.java
-├── GameplayPanel.java
+├── GameState.java
+├── gameplayPanel.java
 ├── PourDecisionsApp.java
+├── pnlBg.java
 └── README.md
