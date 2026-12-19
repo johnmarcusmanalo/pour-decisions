@@ -37,10 +37,17 @@ final_game/
 │   ├── menu_bg.jpeg
 │   └── newgame_bg.jpeg
 ├── portraits/
-│   ├── player.png
-│   ├── aling_nena.png
-│   ├── mang_tomas.png
-│   └── elara.png
+│   ├── aling_nena.jpeg
+│   ├── mang_tomas.jpeg
+│   ├── kuya_ben.jpeg
+│   ├── tanod_rudy.jpeg
+│   ├── muning.jpeg
+│   ├── player_cheerful.jpeg
+│   ├── player_fierce.jpeg
+│   ├── player_deepthinking.jpeg
+│   ├── player_tipsy.jpeg
+│   ├── lola_caring.jpeg
+│   └── jessa.png
 ├── sounds/
 │   ├── night_bgm.wav
 │   └── click.wav
