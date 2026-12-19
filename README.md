@@ -1,10 +1,10 @@
 # Pour Decisions
 
-A 16-bit narrative and decision-making game built in **Java (Swing)** set in **Brgy. Di Makita**.
+A 16-bit Character Narrative and Decision-Making Game built in **Java (Swing)**. Set in **Brgy. Di Makita**.
 
 ## About the Game
 
-You play as a friendly local in **Brgy. Di Makita** who helps neighbors during night walks. Because the protagonist stubbornly refuses coins or favors and only asks for a *"thank you,"* grateful townsfolk repay your help with drinks instead.
+You play as a known local in **Brgy. Di Makita** who helps neighbors during the day, and After a tiring day of serving and helping the community, you celebrated and were invited to a small banquet, and now you were trying to go home safely, as you walk, you encounter people you knew and helped before and asking for advices. Because the protagonist stubbornly refuses coins or favors and only asks for a *"thank you,"* grateful townsfolk repay your help with drinks instead.
 
 Your goal is to survive **12 walks** (`walk: 1 / 12` to `walk: 12 / 12`) by choosing advice for neighbors, managing your **Karma**, **Mood**, and **Drowsiness** (`0%`–`100%`), and using drinks or visiting the shop before passing out.
 
